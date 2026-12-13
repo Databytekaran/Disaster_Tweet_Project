@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Disaster Tweet Classifier</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+  <main class="card">
+    <h1>Disaster Tweet Classifier</h1>
+    <p class="subtitle">Paste a tweet and the model will tell you whether it is about a real disaster.</p>
+
+    <form id="form" novalidate>
+      <label for="tweet">Tweet</label>
+      <textarea id="tweet" name="tweet" rows="4" maxlength="{{ max_chars }}"
+                placeholder="e.g. A flood has damaged hundreds of homes."></textarea>
+      <div class="row">
+        <span id="counter" class="hint">0 / {{ max_chars }}</span>
+        <button type="submit" id="submit">Classify</button>
+      </div>
+    </form>
+
+    <div class="examples">
+      <span class="hint">Try an example:</span>
+      <button type="button" class="chip">A massive earthquake destroyed several buildings.</button>
+      <button type="button" class="chip">I love watching earthquake documentaries.</button>
+      <button type="button" class="chip">This movie was a disaster.</button>
+      <button type="button" class="chip">Wildfire spreading fast, residents ordered to evacuate.</button>
+    </div>
+
+    <section id="result" class="result" hidden aria-live="polite">
+      <div id="badge" class="badge"></div>
+      <div class="meter"><div id="bar" class="bar"></div></div>
+      <p id="detail" class="hint"></p>
+    </section>
+
+    <p id="error" class="error" hidden role="alert"></p>
+
+    <footer>
+      <p class="hint">
+        Model: TF-IDF + Logistic Regression, trained on labelled tweets.
+        {% if metrics %}Held-out test F1: {{ metrics.f1 }}, accuracy: {{ metrics.accuracy }}.{% endif %}
+        It reacts partly to disaster words, so it can be wrong on metaphors and unusual events.
+      </p>
+    </footer>
+  </main>
+
+  <script>
+    const form = document.getElementById("form");
+    const input = document.getElementById("tweet");
+    const counter = document.getElementById("counter");
+    const submit = document.getElementById("submit");
+    const result = document.getElementById("result");
+    const badge = document.getElementById("badge");
+    const bar = document.getElementById("bar");
+    const detail = document.getElementById("detail");
+    const errorBox = document.getElementById("error");
+
+    input.addEventListener("input", () => { counter.textContent = input.value.length + " / {{ max_chars }}"; });
+
+    document.querySelectorAll(".chip").forEach(chip => chip.addEventListener("click", () => {
+      input.value = chip.textContent;
+      input.dispatchEvent(new Event("input"));
+      form.requestSubmit();
+    }));
+
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      errorBox.hidden = true;
+      result.hidden = true;
+      submit.disabled = true;
+      submit.textContent = "Classifying...";
+      try {
+        const response = await fetch("/predict", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ tweet: input.value })
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || "Something went wrong.");
+
+        const isDisaster = data.label === 1;
+        badge.textContent = data.prediction;
+        badge.className = "badge " + (isDisaster ? "disaster" : "safe");
+        bar.style.width = data.disaster_probability + "%";
+        bar.className = "bar " + (isDisaster ? "disaster" : "safe");
+        detail.textContent = "Confidence: " + data.confidence + "%  |  Disaster probability: " + data.disaster_probability + "%";
+        result.hidden = false;
+      } catch (err) {
+        errorBox.textContent = err.message;
+        errorBox.hidden = false;
+      } finally {
+        submit.disabled = false;
+        submit.textContent = "Classify";
+      }
+    });
+  </script>
+</body>
+</html>
